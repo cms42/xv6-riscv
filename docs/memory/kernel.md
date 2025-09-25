@@ -6,7 +6,8 @@
   - Device MMIO addresses for `UART0`, `VIRTIO0`, and `PLIC`.
 - `kernel/kalloc.c` implements a simple free-list allocator of page-sized (4096 B) chunks:
   - `kinit()` initializes the allocator and frees pages between `end` and `PHYSTOP`.
-  - `kalloc()` returns a zeroed page for use by page tables, user pages, kernel stacks, etc.
+  - `kalloc()` returns a page filled with junk pattern 5 for use by page tables, user pages, kernel stacks, etc.
+    - `5` here is to detect use of uninitialized memory.
   - `kfree()` frees a page and places it back on the free list.
 
 #### Kernel virtual memory
@@ -44,5 +45,12 @@
 - `mappages()` creates leaf PTEs mapping VA ranges to physical pages with specified permissions.
 - `uvmunmap()` removes mappings and optionally frees physical pages.
 - `freewalk()` recursively frees page-table pages; `uvmfree()` first unmaps leaf pages, then frees the page-table hierarchy.
+
+#### See also
+- `kernel/kalloc.c`
+- `kernel/vm.c`
+- `kernel/memlayout.h`
+- `kernel/proc.c`
+- `kernel/riscv.h`
 
 

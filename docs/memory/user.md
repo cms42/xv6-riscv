@@ -23,6 +23,8 @@
 
 #### Heap growth (sbrk)
 - User API: `user/ulib.c:sbrk(int n)` calls `sys_sbrk(n, SBRK_EAGER)`; `sbrklazy(int n)` calls `sys_sbrk(n, SBRK_LAZY)`.
+  - `SBRK_EAGER` immediately allocates and maps physical pages.
+  - `SBRK_LAZY` only increases the process's size, deferring physical page allocation until a page fault occurs.
 - Kernel side: `kernel/sysproc.c:sys_sbrk()`:
   - Returns the previous break (`addr = p->sz`).
   - If eager or shrinking (`n < 0`), calls `growproc(n)` which invokes `uvmalloc()`/`uvmdealloc()` to allocate/free physical pages and PTEs, updating `p->sz`.
@@ -46,5 +48,13 @@
 - `walkaddr()` ensures user accesses only translate for user pages (`PTE_U`).
 - `copyout()` rejects writes to user read-only pages (e.g., text).
 - Accesses above `MAXVA` or into kernel addresses (e.g., `KERNBASE` and above) are not mapped in user space and will trap.
+
+#### See also
+- `kernel/proc.c`
+- `kernel/exec.c`
+- `kernel/sysproc.c`
+- `kernel/vm.c`
+- `user/ulib.c`
+- `user/umalloc.c`
 
 
