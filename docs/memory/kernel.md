@@ -1,0 +1,48 @@
+### Kernel-side memory walkthrough
+
+#### Physical memory and allocator
+- `kernel/memlayout.h` defines physical layout and constants:
+  - `KERNBASE` is the start of RAM used by the kernel; `PHYSTOP` is the upper bound xv6 uses.
+  - Device MMIO addresses for `UART0`, `VIRTIO0`, and `PLIC`.
+- `kernel/kalloc.c` implements a simple free-list allocator of page-sized (4096 B) chunks:
+  - `kinit()` initializes the allocator and frees pages between `end` and `PHYSTOP`.
+  - `kalloc()` returns a zeroed page for use by page tables, user pages, kernel stacks, etc.
+  - `kfree()` frees a page and places it back on the free list.
+
+#### Kernel virtual memory
+- `kernel/vm.c` constructs and installs the kernel page table:
+  - `kvmmake()` allocates a top-level page table and maps:
+    - Device MMIO pages: `UART0`, `VIRTIO0`, `PLIC`
+    - Kernel text (R|X) and data/BSS (R|W) from `KERNBASE` to `PHYSTOP`
+    - `TRAMPOLINE` (R|X), containing `trampoline.S`
+    - Per-process kernel stacks via `proc_mapstacks()` at high virtual addresses beneath `TRAMPOLINE`
+  - `kvminit()` stores the built table in `kernel_pagetable`.
+  - `kvminithart()` sets `satp` to the kernel page table and flushes the TLB (`sfence_vma`).
+  - `kvmmap()` and `mappages()` are helpers to create PTEs; `walk()` traverses/allocates page-table pages under Sv39.
+
+#### Process kernel stacks
+- `kernel/proc.c:proc_mapstacks()` allocates one kernel stack page per process and maps it at `KSTACK(i)` with R|W, leaving a guard page below each stack (unmapped) to catch overflows.
+
+#### Trap entry/exit glue
+- `kernel/trampoline.S` is mapped at `TRAMPOLINE` in both kernel and user spaces; it:
+  - Saves user registers to the per-process `TRAPFRAME` (mapped at `TRAPFRAME`)
+  - Switches page tables from user `satp` to kernel `satp`
+  - Calls `trap.c:usertrap()`
+  - On return (`userret`), switches back to the user page table and restores user registers before `sret`.
+- `kernel/trap.c`:
+  - `trapinithart()` sets `stvec` to `kernelvec` for traps in supervisor code.
+  - `usertrap()` handles syscalls, device interrupts, and user faults (including lazy-alloc page faults via `vmfault()`), then calls `prepare_return()` to set up return to user.
+  - `prepare_return()` programs `stvec` to `uservec`, fills fields in `p->trapframe` used by `trampoline.S`, and prepares `sstatus`/`sepc` for `sret`.
+
+#### Copying between kernel and user
+- `kernel/vm.c` provides:
+  - `walkaddr()` to translate a user VA to a PA if mapped and user-accessible.
+  - `copyin()`, `copyout()`, `copyinstr()` to safely move bytes across the boundary, page by page, faulting in lazily-allocated pages when necessary via `vmfault()`.
+
+#### Page-table utilities
+- `walk()` returns a pointer to the PTE for a VA, optionally allocating intermediate page-table pages.
+- `mappages()` creates leaf PTEs mapping VA ranges to physical pages with specified permissions.
+- `uvmunmap()` removes mappings and optionally frees physical pages.
+- `freewalk()` recursively frees page-table pages; `uvmfree()` first unmaps leaf pages, then frees the page-table hierarchy.
+
+
