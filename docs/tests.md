@@ -19,6 +19,12 @@
 - Option A (standalone): run it manually in QEMU or extend `test-xv6.py` to invoke it.
 - Option B (integrated): add a new test case function inside `user/usertests.c` and register it in the `tests[]` list so `usertests` runs it under the harness.
 
+#### Slab-related tests
+- Kernel self-test (optional): compiled in with `make SLAB_SELFTEST=1 ...`. Runs `kmem_selftest()` at boot and panics on failure.
+- User programs:
+  - `slabtest`: functional checks for slab-backed kernel paths (pipes, exec argv). Prints `slabtest: OK` on success.
+  - `slabfuzz [seed] [iterations]`: fuzz/stress small-object paths (pipes + userspace churn). Prints progress and final seed/iters.
+
 #### Tips for writing kernel-stress tests
 - Prefer small, deterministic tests inside `usertests` for functional coverage.
 - Use separate long-running stress programs (like `grind`) for fuzzing; make them time/iteration bounded and optionally seedable for reproducibility.

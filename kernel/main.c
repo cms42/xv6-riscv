@@ -18,6 +18,12 @@ main()
     printf("\n");
     kinit();         // physical page allocator
     kmem_init();     // small-object allocator (slab-like)
+    #ifdef KMEM_SELFTEST
+    extern int kmem_selftest(void);
+    if(kmem_selftest() < 0){
+      panic("kmem selftest failed");
+    }
+    #endif
     kvminit();       // create kernel page table
     kvminithart();   // turn on paging
     procinit();      // process table

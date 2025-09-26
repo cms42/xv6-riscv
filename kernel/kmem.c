@@ -132,4 +132,6 @@ kmfree(void *p, int size)
   release(&c->lock);
 }
 
+// selftest moved to kernel/tests/kmemtest.c
+
 

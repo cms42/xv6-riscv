@@ -475,12 +475,6 @@ sys_exec(void)
 
   return ret;
 
- bad:
-  for(i = 0; i < NELEM(argv) && argv[i] != 0; i++)
-    kmfree(argv[i], strlen(argv[i]) + 1);
-  kfree(scratch);
-  return -1;
-
  bad_scratch:
   // Free any argv entries allocated before failure, then scratch.
   for(i = 0; i < NELEM(argv) && argv[i] != 0; i++)
