@@ -60,6 +60,11 @@ void*           kalloc(void);
 void            kfree(void *);
 void            kinit(void);
 
+// kmem.c (small-object allocator)
+void            kmem_init(void);
+void*           kmalloc(int size);
+void            kmfree(void *p, int size);
+
 // log.c
 void            initlog(int, struct superblock*);
 void            log_write(struct buf*);

@@ -437,40 +437,55 @@ sys_exec(void)
   char path[MAXPATH], *argv[MAXARG];
   int i;
   uint64 uargv, uarg;
+  char *scratch;
 
   argaddr(1, &uargv);
   if(argstr(0, path, MAXPATH) < 0) {
     return -1;
   }
+  if((scratch = (char*)kalloc()) == 0) {
+    return -1;
+  }
   memset(argv, 0, sizeof(argv));
   for(i=0;; i++){
     if(i >= NELEM(argv)){
-      goto bad;
+      goto bad_scratch;
     }
     if(fetchaddr(uargv+sizeof(uint64)*i, (uint64*)&uarg) < 0){
-      goto bad;
+      goto bad_scratch;
     }
     if(uarg == 0){
       argv[i] = 0;
       break;
     }
-    argv[i] = kalloc();
+    int len = fetchstr(uarg, scratch, PGSIZE);
+    if(len < 0)
+      goto bad_scratch;
+    argv[i] = kmalloc(len + 1);
     if(argv[i] == 0)
-      goto bad;
-    if(fetchstr(uarg, argv[i], PGSIZE) < 0)
-      goto bad;
+      goto bad_scratch;
+    memmove(argv[i], scratch, len + 1);
   }
 
   int ret = kexec(path, argv);
 
   for(i = 0; i < NELEM(argv) && argv[i] != 0; i++)
-    kfree(argv[i]);
+    kmfree(argv[i], strlen(argv[i]) + 1);
+  kfree(scratch);
 
   return ret;
 
  bad:
   for(i = 0; i < NELEM(argv) && argv[i] != 0; i++)
-    kfree(argv[i]);
+    kmfree(argv[i], strlen(argv[i]) + 1);
+  kfree(scratch);
+  return -1;
+
+ bad_scratch:
+  // Free any argv entries allocated before failure, then scratch.
+  for(i = 0; i < NELEM(argv) && argv[i] != 0; i++)
+    kmfree(argv[i], strlen(argv[i]) + 1);
+  kfree(scratch);
   return -1;
 }
 

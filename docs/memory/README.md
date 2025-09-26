@@ -11,6 +11,9 @@
 - Traps: `kernel/trampoline.S` and `kernel/trap.c` coordinate switching page tables and saving/restoring state across traps and returns to user.
 - Buffer Cache: `kernel/bio.c` manages a cache of disk blocks, using pages allocated by `kalloc.c` for buffer memory.
 
+#### Slab allocator
+- See `docs/memory/slab.md` for what the slab allocator is, what we implemented, current call sites using it, where we don’t use it and why, and future work.
+
 #### Key files
 - Kernel VM and helpers: `kernel/vm.c`, `kernel/memlayout.h`, `kernel/riscv.h`
 - Physical allocator: `kernel/kalloc.c`

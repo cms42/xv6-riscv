@@ -10,6 +10,7 @@ OBJS = \
   $K/kalloc.o \
   $K/spinlock.o \
   $K/string.o \
+  $K/kmem.o \
   $K/main.o \
   $K/vm.o \
   $K/proc.o \
@@ -50,7 +51,7 @@ TOOLPREFIX := $(shell if riscv64-unknown-elf-objdump -i 2>&1 | grep 'elf64-big' 
 	echo "***" 1>&2; exit 1; fi)
 endif
 
-QEMU = qemu-system-riscv64
+QEMU = qemu-system-riscv64-unsigned
 MIN_QEMU_VERSION = 7.2
 
 CC = $(TOOLPREFIX)gcc

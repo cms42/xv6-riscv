@@ -46,6 +46,12 @@
 - `uvmunmap()` removes mappings and optionally frees physical pages.
 - `freewalk()` recursively frees page-table pages; `uvmfree()` first unmaps leaf pages, then frees the page-table hierarchy.
 
+#### Small-object allocator (slab-like)
+- `kernel/kmem.c` implements a simple slab on top of `kalloc()` for sub-page objects (16..2048 bytes), using per-size caches carved from pages.
+- Initialized in `kernel/main.c` right after `kinit()` via `kmem_init()`.
+- API: `kmalloc(size)` and `kmfree(ptr, size)` for small objects; page-sized allocations still use `kalloc()`/`kfree()`.
+- Integrated at `kernel/pipe.c`: `struct pipe` instances now come from `kmalloc(sizeof *pi)`, returning memory with `kmfree(..., sizeof *pi)` on last close. Page-sized users (page tables, kernel stacks, VirtIO queues) remain on `kalloc()`.
+
 #### See also
 - `kernel/kalloc.c`
 - `kernel/vm.c`
