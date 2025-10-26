@@ -23,11 +23,45 @@ struct {
   struct run *freelist;
 } kmem;
 
+#ifdef LAB_PGTBL
+// Superpage (2 MiB) allocator. Maintains a small pool carved from top of RAM.
+struct super_run {
+  struct super_run *next;
+};
+
+struct {
+  struct spinlock lock;
+  struct super_run *freelist;
+} super_kmem;
+
+#define N_SUPERPG_POOL 32
+#endif
+
 void
 kinit()
 {
   initlock(&kmem.lock, "kmem");
+#ifdef LAB_PGTBL
+  initlock(&super_kmem.lock, "super_kmem");
+  // Reserve a pool of 2 MiB-aligned superpages from the top of RAM.
+  uint64 reserve_end = PHYSTOP;
+  uint64 reserve_start = reserve_end;
+  uint64 want = (uint64)N_SUPERPG_POOL * SUPERPGSIZE;
+  if (reserve_end > (uint64)end + want) {
+    reserve_start = SUPERPGROUNDDOWN(reserve_end - want);
+  }
+  // Initialize superpage free list.
+  super_kmem.freelist = 0;
+  for (uint64 p = reserve_start; p + SUPERPGSIZE <= reserve_end; p += SUPERPGSIZE) {
+    struct super_run *r = (struct super_run *)p;
+    r->next = super_kmem.freelist;
+    super_kmem.freelist = r;
+  }
+  // Free remaining range to regular 4 KiB allocator.
+  freerange(end, (void*)reserve_start);
+#else
   freerange(end, (void*)PHYSTOP);
+#endif
 }
 
 void
@@ -80,3 +114,32 @@ kalloc(void)
     memset((char*)r, 5, PGSIZE); // fill with junk
   return (void*)r;
 }
+
+#ifdef LAB_PGTBL
+void *
+superalloc(void)
+{
+  struct super_run *r;
+  acquire(&super_kmem.lock);
+  r = super_kmem.freelist;
+  if (r)
+    super_kmem.freelist = r->next;
+  release(&super_kmem.lock);
+  if (r)
+    memset((char*)r, 5, SUPERPGSIZE);
+  return (void*)r;
+}
+
+void
+superfree(void *pa)
+{
+  if(((uint64)pa % SUPERPGSIZE) != 0 || (char*)pa < end || (uint64)pa > PHYSTOP)
+    panic("superfree");
+  memset(pa, 1, SUPERPGSIZE);
+  struct super_run *r = (struct super_run *)pa;
+  acquire(&super_kmem.lock);
+  r->next = super_kmem.freelist;
+  super_kmem.freelist = r;
+  release(&super_kmem.lock);
+}
+#endif

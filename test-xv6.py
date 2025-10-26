@@ -199,6 +199,13 @@ def test_usertests(test=""):
     q.monitor('^ALL TESTS PASSED', progress='test', timeout=timeout)
     q.stop()
 
+def test_pgtbltest():
+    print("Test paging lab: pgtbltest")
+    q = QEMU(True)
+    q.cmd("pgtbltest\n")
+    q.monitor('^pgtbltest: all tests succeeded', progress='pgtbltest', timeout=600)
+    q.stop()
+
 def main():
     print(args)
     rex = r'%s' % args.testrex

@@ -66,6 +66,10 @@ void            ireclaim(int);
 void*           kalloc(void);
 void            kfree(void *);
 void            kinit(void);
+#ifdef LAB_PGTBL
+void*           superalloc(void);
+void            superfree(void *);
+#endif
 
 // kmem.c (small-object allocator)
 void            kmem_init(void);
@@ -176,6 +180,10 @@ void            kvminit(void);
 void            kvminithart(void);
 void            kvmmap(pagetable_t, uint64, uint64, uint64, int);
 int             mappages(pagetable_t, uint64, uint64, uint64, int);
+#ifdef LAB_PGTBL
+int             mappages_super(pagetable_t pagetable, uint64 va, uint64 pa, int perm);
+pte_t *         walk_level(pagetable_t pagetable, uint64 va, int level, int alloc);
+#endif
 pagetable_t     uvmcreate(void);
 uint64          uvmalloc(pagetable_t, uint64, uint64, int);
 uint64          uvmdealloc(pagetable_t, uint64, uint64);

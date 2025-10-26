@@ -1,4 +1,7 @@
 // Saved registers for kernel context switches.
+#include "types.h"
+#include "param.h"
+#include "spinlock.h"
 struct context {
   uint64 ra;
   uint64 sp;
@@ -27,6 +30,10 @@ struct cpu {
 };
 
 extern struct cpu cpus[NCPU];
+#ifdef LAB_PGTBL
+#include "memlayout.h"
+#endif
+
 
 // per-process data for the trap handling code in trampoline.S.
 // sits in a page by itself just under the trampoline page in the
@@ -98,8 +105,11 @@ struct proc {
   // these are private to the process, so p->lock need not be held.
   uint64 kstack;               // Virtual address of kernel stack
   uint64 sz;                   // Size of process memory (bytes)
-  pagetable_t pagetable;       // User page table
+  uint64 *pagetable;           // User page table
   struct trapframe *trapframe; // data page for trampoline.S
+#ifdef LAB_PGTBL
+  struct usyscall *usyscall;   // per-process USYSCALL page (kernel-writable, user read-only)
+#endif
   struct context context;      // swtch() here to run process
   struct file *ofile[NOFILE];  // Open files
   struct inode *cwd;           // Current directory

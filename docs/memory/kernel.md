@@ -35,6 +35,14 @@
   - `usertrap()` handles syscalls, device interrupts, and user faults (including lazy-alloc page faults via `vmfault()`), then calls `prepare_return()` to set up return to user.
   - `prepare_return()` programs `stvec` to `uservec`, fills fields in `p->trapframe` used by `trampoline.S`, and prepares `sstatus`/`sepc` for `sret`.
 
+#### USYSCALL shared user page (LAB_PGTBL)
+- `kernel/memlayout.h` defines `USYSCALL` and `struct usyscall`.
+- Lifecycle:
+  - Allocated per-process in `allocproc()`; `p->usyscall->pid` initialized.
+  - Mapped at `USYSCALL` in `proc_pagetable()` with `PTE_U|PTE_R` (user read-only).
+  - Preserved across `exec` by remapping in the new page table; unmapped in `proc_freepagetable()`; freed in `freeproc()`.
+- Userspace reads PID via `ugetpid()` without a syscall.
+
 #### Copying between kernel and user
 - `kernel/vm.c` provides:
   - `walkaddr()` to translate a user VA to a PA if mapped and user-accessible.
@@ -45,6 +53,7 @@
 - `walk()` returns a pointer to the PTE for a VA, optionally allocating intermediate page-table pages.
 - `mappages()` creates leaf PTEs mapping VA ranges to physical pages with specified permissions.
 - `uvmunmap()` removes mappings and optionally frees physical pages.
+- Under superpages, `uvmunmap()` can detect a level-1 leaf (2 MiB) and either free the whole superpage or first “demote” it into 512 4 KiB leaves (preserving flags) before freeing a subset.
 - `freewalk()` recursively frees page-table pages; `uvmfree()` first unmaps leaf pages, then frees the page-table hierarchy.
 
 #### Small-object allocator (slab-like)
@@ -53,6 +62,14 @@
 - API: `kmalloc(size)` and `kmfree(ptr, size)` for small objects; page-sized allocations still use `kalloc()`/`kfree()`.
 - Integrated at `kernel/pipe.c`: `struct pipe` instances come from `kmalloc(sizeof *pi)`, returned with `kmfree(..., sizeof *pi)` on last close. In `sys_exec`, argv strings are staged via a scratch page (`kalloc()`) then copied into `kmalloc()`-backed buffers before calling `kexec`.
   - Page-sized users (page tables, kernel stacks, VirtIO queues) remain on `kalloc()`.
+
+#### Superpages (2 MiB) for heap (LAB_PGTBL)
+- `kernel/kalloc.c` maintains a small pool of 2 MiB-aligned chunks via `superalloc()`/`superfree()`.
+- `kernel/vm.c` adds:
+  - `walk_level()` to target a page-table level.
+  - `mappages_super()` to install a level-1 leaf mapping a 2 MiB window.
+  - `uvmalloc()` uses superpages for fully covered aligned ranges; 4 KiB pages elsewhere.
+  - `uvmcopy()` copies superpages whole when present in the parent.
 
 #### See also
 - `kernel/kalloc.c`

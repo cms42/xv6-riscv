@@ -5,12 +5,13 @@
   - Low addresses: program text, data, bss loaded by `exec`
   - Next: fixed-size user stack (`USERSTACK` pages; default 1)
   - Above: expandable heap grown via `sbrk`
-  - High addresses: `TRAPFRAME` (per-process struct used by trampoline) and `TRAMPOLINE` code page
+  - High addresses: `USYSCALL` (read-only user page for fast-paths), `TRAPFRAME` (per-process struct used by trampoline) and `TRAMPOLINE` code page
 
 #### Page table creation and lifetime
 - `kernel/proc.c:proc_pagetable()` creates a new empty Sv39 page table for a process and maps:
   - `TRAMPOLINE` with R|X (supervisor-only, not PTE_U)
   - `TRAPFRAME` with R|W, pointing to the process’s `p->trapframe`
+  - Under `LAB_PGTBL`, `USYSCALL` with R (user), pointing to `p->usyscall`
 - `proc_freepagetable()` removes those mappings and frees all user memory and page-table pages via `uvmfree()`.
 
 #### Program load (exec)
@@ -29,6 +30,7 @@
   - Returns the previous break (`addr = p->sz`).
   - If eager or shrinking (`n < 0`), calls `growproc(n)` which invokes `uvmalloc()`/`uvmdealloc()` to allocate/free physical pages and PTEs, updating `p->sz`.
   - If lazy and growing, only increases `p->sz` without allocating or mapping; actual allocation happens on first access.
+  - Under `LAB_PGTBL`, `uvmalloc()` uses 2 MiB superpages when the grown range is aligned and large enough; otherwise maps 4 KiB pages. Partial frees can demote a superpage into 4 KiB leaves before freeing.
 
 #### Lazy allocation and page faults
 - On user page fault (`scause` 13=load, 15=store/amo) in `kernel/trap.c:usertrap()`, the kernel attempts lazy allocation via `vmfault(p->pagetable, r_stval(), is_read)` if the faulting VA is below `p->sz`.
@@ -48,6 +50,7 @@
 - `walkaddr()` ensures user accesses only translate for user pages (`PTE_U`).
 - `copyout()` rejects writes to user read-only pages (e.g., text).
 - Accesses above `MAXVA` or into kernel addresses (e.g., `KERNBASE` and above) are not mapped in user space and will trap.
+  - During paging lab tests, intentional faults (load/store page faults) are expected when referencing freed memory; the kernel kills the offending process.
 
 #### See also
 - `kernel/proc.c`
