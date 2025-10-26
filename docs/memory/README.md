@@ -14,6 +14,9 @@
 #### Slab allocator
 - See `docs/memory/slab.md` for what the slab allocator is, what we implemented, current call sites using it, where we don’t use it and why, and future work.
 
+#### USYSCALL shared page (LAB_PGTBL)
+- `memlayout.h` defines `USYSCALL` and `struct usyscall` for a read-only user mapping populated by the kernel per process. Userspace `ugetpid()` reads PID from this page, avoiding a syscall.
+
 #### Key files
 - Kernel VM and helpers: `kernel/vm.c`, `kernel/memlayout.h`, `kernel/riscv.h`
 - Physical allocator: `kernel/kalloc.c`

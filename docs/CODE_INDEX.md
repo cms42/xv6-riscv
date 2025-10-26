@@ -24,6 +24,7 @@
   - `vm.c` page-table management, kernel/user mappings, copyin/out
   - `kalloc.c` physical page allocator (free list)
   - `memlayout.h` memory map constants; `vm.h` VM interfaces; `riscv.h` CSR/instruction helpers
+  - Under `LAB_PGTBL`, `memlayout.h` defines `USYSCALL` and `struct usyscall` for the shared user read-only page used by `ugetpid()`
 - Processes and scheduling:
   - `proc.c` process table, scheduler, fork/exit/wait, context setup
   - `swtch.S` low-level context switch
@@ -77,6 +78,7 @@
   - FS stress/tests: `stressfs.c` (concurrency), `grind.c` (random syscalls)
   - Crash-recovery harness: `logstress.c` (log durability), `forphan.c`/`dorphan.c` (orphaned files and log recovery)
   - Full suite: `usertests.c` (broad coverage; supports a “quick” subset)
+  - Paging lab tests: `pgtbltest.c` (checks USYSCALL `ugetpid`, superpages fork/free behavior)
 
 ### mkfs
 - `mkfs.c`: constructs `fs.img` with directory tree and initial files (README and selected user binaries). Keep it in sync with on-disk formats defined in `kernel/fs.h`.

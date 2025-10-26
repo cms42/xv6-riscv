@@ -38,7 +38,8 @@
 #### Copying between kernel and user
 - `kernel/vm.c` provides:
   - `walkaddr()` to translate a user VA to a PA if mapped and user-accessible.
-  - `copyin()`, `copyout()`, `copyinstr()` to safely move bytes across the boundary, page by page, faulting in lazily-allocated pages when necessary via `vmfault()`.
+  - `copyin()`, `copyout()`, `copyinstr()` to safely move bytes across the boundary, page by page.
+    - `copyin()`/`copyout()` may trigger lazy allocation via `vmfault()` when accessing pages grown with `sbrk(SBRK_LAZY)`; `copyinstr()` does not invoke `vmfault()` in the current code and will fail if the source VA isn't mapped.
 
 #### Page-table utilities
 - `walk()` returns a pointer to the PTE for a VA, optionally allocating intermediate page-table pages.
@@ -50,7 +51,8 @@
 - `kernel/kmem.c` implements a simple slab on top of `kalloc()` for sub-page objects (16..2048 bytes), using per-size caches carved from pages.
 - Initialized in `kernel/main.c` right after `kinit()` via `kmem_init()`.
 - API: `kmalloc(size)` and `kmfree(ptr, size)` for small objects; page-sized allocations still use `kalloc()`/`kfree()`.
-- Integrated at `kernel/pipe.c`: `struct pipe` instances now come from `kmalloc(sizeof *pi)`, returning memory with `kmfree(..., sizeof *pi)` on last close. Page-sized users (page tables, kernel stacks, VirtIO queues) remain on `kalloc()`.
+- Integrated at `kernel/pipe.c`: `struct pipe` instances come from `kmalloc(sizeof *pi)`, returned with `kmfree(..., sizeof *pi)` on last close. In `sys_exec`, argv strings are staged via a scratch page (`kalloc()`) then copied into `kmalloc()`-backed buffers before calling `kexec`.
+  - Page-sized users (page tables, kernel stacks, VirtIO queues) remain on `kalloc()`.
 
 #### See also
 - `kernel/kalloc.c`

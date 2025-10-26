@@ -35,7 +35,7 @@
 - `kernel/vm.c:vmfault()`:
   - Aligns VA to page, checks not already mapped, then `kalloc()`s a zeroed page and maps it with `PTE_U|PTE_R|PTE_W`.
   - Returns the physical address on success; otherwise leaves the fault to be handled as a kill.
-- `copyin()`/`copyout()` also trigger `vmfault()` if the VA falls within `p->sz` but is not yet mapped.
+- `copyin()`/`copyout()` also trigger `vmfault()` if the VA falls within `p->sz` but is not yet mapped. `copyinstr()` does not invoke `vmfault()` and requires the source mapping to exist.
 
 #### User allocator (libc-like malloc)
 - `user/umalloc.c` implements a K&R-style allocator:

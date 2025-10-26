@@ -15,7 +15,7 @@
   - `void  kmfree(void* p, int size)`
 - Call sites using slab:
   - `kernel/pipe.c`: `struct pipe` via `kmalloc(sizeof *pi)` / `kmfree(..., sizeof *pi)`
-  - `kernel/sysfile.c:sys_exec`: argv strings allocated with `kmalloc(len+1)` using a single scratch page for copying from user
+  - `kernel/sysfile.c:sys_exec`: argv strings copied from a scratch `kalloc()` page into `kmalloc(len+1)` buffers
 
 #### Where we do not use slab and why
 - Page-granular allocations, where slab provides no benefit:
