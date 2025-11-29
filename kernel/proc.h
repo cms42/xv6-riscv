@@ -114,6 +114,11 @@ struct proc {
   struct file *ofile[NOFILE];  // Open files
   struct inode *cwd;           // Current directory
   char name[16];               // Process name (debugging)
+  // --- 新增信号相关字段 ---
+  uint pending_signals;         // 待处理信号的位掩码
+  void (*handlers[MAXSIG])(int); // 信号处理函数指针数组
+  struct trapframe tf_backup;   // 保存陷阱帧
+  int tf_backup_valid;          // 标记 tf_backup 是否有效
 #ifdef LAB_MMAP
   // Memory-mapped file regions (fixed-size table)
   struct vma {

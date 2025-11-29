@@ -127,9 +127,51 @@ uint64
 sys_kill(void)
 {
   int pid;
+  int signum;
 
   argint(0, &pid);
-  return kkill(pid);
+  argint(1, &signum);
+  
+  // If signum is not provided (old behavior) or 0, behave as SIGKILL (9) for backward compatibility or specific logic
+  // But here we expect 2 arguments.
+  // Wait, argint(1, &signum) will fetch garbage if not provided. 
+  // The user library 'kill' now takes 2 args.
+  
+  return kkill(pid, signum);
+}
+
+uint64
+sys_signal(void)
+{
+  int signum;
+  void (*handler)(int);
+
+  argint(0, &signum);
+  argaddr(1, (uint64*)&handler);
+
+  if(signum < 0 || signum >= MAXSIG)
+    return -1;
+
+  struct proc *p = myproc();
+  p->handlers[signum] = handler;
+  return 0;
+}
+
+uint64
+sys_sigreturn(void)
+{
+  struct proc *p = myproc();
+  if(!p->tf_backup_valid)
+    return -1;
+  
+  // Restore trapframe
+  *p->trapframe = p->tf_backup;
+  p->tf_backup_valid = 0;
+  
+  // The return value of this syscall is irrelevant because
+  // we just overwrote the trapframe (including a0) with the backup.
+  // The process will resume exactly where it was interrupted.
+  return p->trapframe->a0; 
 }
 
 // return how many clock tick interrupts have occurred

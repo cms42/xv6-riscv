@@ -207,6 +207,7 @@ UPROGS=\
 	$U/_dorphan\
 	$U/_slabtest\
 	$U/_slabfuzz\
+	$U/_sigtest\
 
 
 

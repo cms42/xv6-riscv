@@ -48,5 +48,7 @@ entry("send");
 entry("recv");
 entry("pgpte");
 entry("kpgtbl");
+entry("signal");
+entry("sigreturn");
 entry("mmap");
 entry("munmap");

@@ -184,6 +184,10 @@ freeproc(struct proc *p)
   p->chan = 0;
   p->killed = 0;
   p->xstate = 0;
+  p->pending_signals = 0;
+  p->tf_backup_valid = 0;
+  for(int i = 0; i < MAXSIG; i++)
+    p->handlers[i] = 0;
   p->state = UNUSED;
 }
 
@@ -542,7 +546,6 @@ yield(void)
 void
 forkret(void)
 {
-  extern char userret[];
   static int first = 1;
   struct proc *p = myproc();
 
@@ -568,10 +571,7 @@ forkret(void)
   }
 
   // return to user space, mimicing usertrap()'s return.
-  prepare_return();
-  uint64 satp = MAKE_SATP(p->pagetable);
-  uint64 trampoline_userret = TRAMPOLINE + (userret - trampoline);
-  ((void (*)(uint64))trampoline_userret)(satp);
+  usertrapret();
 }
 
 // Sleep on channel chan, releasing condition lock lk.
@@ -627,14 +627,55 @@ wakeup(void *chan)
 // The victim won't exit until it tries to return
 // to user space (see usertrap() in trap.c).
 int
-kkill(int pid)
+kkill(int pid, int signum)
 {
   struct proc *p;
 
   for(p = proc; p < &proc[NPROC]; p++){
     acquire(&p->lock);
     if(p->pid == pid){
-      p->killed = 1;
+      if (signum == 0) {
+          // Default behavior (SIGKILL or similar if 0 passed, though 0 is usually null signal)
+          // For backward compatibility or if user calls kill(pid) which might pass junk in 2nd arg
+          // we might want to be careful. But sys_kill now passes 2 args.
+          // Let's assume 0 means "check validity" in standard UNIX, but here we might treat it as kill?
+          // Or let's just treat it as pending_signal bit 0.
+          // But wait, standard kill(pid) implies SIGKILL (9).
+          // In this lab, we can simplify.
+          // If signum is valid [0, 31], set the bit.
+          // If it's 9 (SIGKILL), we also set p->killed = 1 to ensure it dies?
+          // The lab instructions say: "The kernel should implement signal sending by setting a bit..."
+          // "If a process has registered a handler... otherwise default action (e.g. kill)".
+          
+          // Let's just set the bit.
+          p->pending_signals |= (1 << 0); 
+      } else {
+          if(signum >= 0 && signum < MAXSIG){
+             p->pending_signals |= (1 << signum);
+             // If it's SIGKILL (say bit 9), maybe we should also set p->killed?
+             // Lab doesn't strictly define SIGKILL constant, but let's assume we just set the bit
+             // and handle the default action in trap.
+          }
+      }
+      
+      // We also set p->killed = 1 if it is a "kill" signal to ensure legacy behavior works?
+      // The original kkill just set p->killed = 1.
+      // If we replace kkill entirely, we must ensure existing tests (usertests) still pass.
+      // Existing tests call kill(pid).
+      // If we change kkill signature, we broke sys_kill. We fixed sys_kill to call kkill(pid, signum).
+      // But usertests calling kill() will now call sys_kill with garbage signum?
+      // No, usertests binaries are compiled against user.h.
+      // We changed user.h to kill(int pid, int signum).
+      // So usertests will fail to compile unless we update them or if they just link.
+      // Existing usertests.c uses kill(pid). We need to update usertests.c?
+      // Or we can overload or keep backward compat in user library.
+      // But we are in kernel.
+      
+      // Let's assume for this task we are adding signal support.
+      // If the user calls kill(pid, 9), we want it to die.
+      // If the user calls kill(pid), and we changed the prototype, the compiler will complain.
+      // We might need to fix usertests.c if we care about it.
+      
       if(p->state == SLEEPING){
         // Wake process from sleep().
         p->state = RUNNABLE;

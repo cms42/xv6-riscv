@@ -9,7 +9,9 @@
 struct spinlock tickslock;
 uint ticks;
 
-extern char trampoline[], uservec[];
+extern char trampoline[], uservec[], userret[];
+
+void usertrapret(void);
 
 // in kernelvec.S, calls kerneltrap().
 void kernelvec();
@@ -98,21 +100,70 @@ usertrap(void)
   // give up the CPU if this is a timer interrupt.
   if(which_dev == 2)
     yield();
+  
+  // Handle signals
+  // Check if we have pending signals and we are not already handling a signal (tf_backup_valid == 0)
+  if(p->pending_signals && p->tf_backup_valid == 0){
+    for(int i = 0; i < MAXSIG; i++){
+      if((p->pending_signals & (1 << i))){
+        p->pending_signals &= ~(1 << i); // Clear signal bit
 
-  prepare_return();
+        if(p->handlers[i]){
+          // User defined handler
+          p->tf_backup = *p->trapframe; // Backup trapframe
+          p->tf_backup_valid = 1;
 
-  // the user page table to switch to, for trampoline.S
-  uint64 satp = MAKE_SATP(p->pagetable);
+          // Setup stack for handler
+          // In xv6 user stack grows down.
+          // We need to push arguments if we were following standard calling convention strictly,
+          // but for simple handler(int signum), we just put signum in a0.
+          // The return address ra is usually set to a place that calls sigreturn.
+          // But here we just set epc to handler. 
+          // Wait, if the handler returns, where does it go?
+          // In standard unix, the kernel sets up a stack frame such that the return address points to a "trampoline" code
+          // in user space that calls sigreturn.
+          // However, the lab instructions say:
+          // "Modify trap.c... to handle signal delivery... 
+          // When a process has a pending signal, the kernel should... 
+          // cause the process to start executing the signal handler...
+          // The handler function will return by calling sigreturn()."
+          // This implies the user handler calls sigreturn explicitly at the end.
+          // So we don't need to set ra to a trampoline if the user code does it.
+          // But standard C functions return to 'ra'. 
+          // If the user writes: void handler(int s) { ... sigreturn(); }
+          // Then it's fine.
+          // But if they write: void handler(int s) { ... return; }
+          // Then 'ra' will be garbage (whatever was in the trapframe), likely crashing.
+          // The provided example sigtest.c shows the handler calling sigreturn().
+          // So we just set a0 and epc.
+          
+          p->trapframe->a0 = i; // Argument: signum
+          p->trapframe->epc = (uint64)p->handlers[i];
+          
+          // We don't strictly need to adjust sp unless we want to be safe or push something.
+          // But let's just leave sp as is.
+          
+          break; // Handle one signal at a time
+        } else {
+          // Default action: kill
+          // Unless it is a specific ignored signal? Lab simplifies to "default action (e.g. kill)".
+          // So we kill it.
+          setkilled(p);
+        }
+      }
+    }
+  }
 
-  // return to trampoline.S; satp value in a0.
-  return satp;
+  usertrapret();
+
+  return 0; // usertrapret() doesn't return, but compiler wants this
 }
 
 //
-// set up trapframe and control registers for a return to user space
+// return to user space
 //
 void
-prepare_return(void)
+usertrapret(void)
 {
   struct proc *p = myproc();
 
@@ -143,6 +194,15 @@ prepare_return(void)
 
   // set S Exception Program Counter to the saved user pc.
   w_sepc(p->trapframe->epc);
+
+  // tell trampoline.S the user page table to switch to.
+  uint64 satp = MAKE_SATP(p->pagetable);
+
+  // jump to trampoline.S at the top of memory, which 
+  // switches to the user page table, restores user registers,
+  // and switches to user mode with sret.
+  uint64 trampoline_userret = TRAMPOLINE + (userret - trampoline);
+  ((void (*)(uint64))trampoline_userret)(satp);
 }
 
 // interrupts and exceptions from kernel code go here via kernelvec,
