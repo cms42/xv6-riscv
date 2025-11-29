@@ -303,6 +303,11 @@ kfork(void)
   }
   np->sz = p->sz;
 
+#ifdef LAB_MMAP
+  // Duplicate VMA table and bump file refs
+  mmap_fork_copy(np, p);
+#endif
+
   // copy saved user registers.
   *(np->trapframe) = *(p->trapframe);
 
@@ -371,6 +376,11 @@ kexit(int status)
   iput(p->cwd);
   end_op();
   p->cwd = 0;
+
+#ifdef LAB_MMAP
+  // Unmap and write-back any remaining VMAs like munmap
+  mmap_cleanup_proc(p);
+#endif
 
   acquire(&wait_lock);
 

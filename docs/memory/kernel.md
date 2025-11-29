@@ -78,4 +78,11 @@
 - `kernel/proc.c`
 - `kernel/riscv.h`
 
+#### Memory-mapped files (LAB_MMAP)
+- Per-process VMA table tracks file-backed mappings: start/end VA, protection, flags, file, offset.
+- Fault path (`trap.c`) delegates to a VMA-aware handler which allocates a page, reads file bytes via `readi()`, and maps with appropriate PTEs; this is fully lazy.
+- `sys_mmap` records a VMA and returns the chosen VA (no physical allocation up front). Address selection scans downward below `TRAPFRAME` to find a non-overlapping gap.
+- `sys_munmap` supports unmapping from VMA start/end or whole region; for `MAP_SHARED`, writes back mapped pages via `writei()` before unmapping.
+- On `fork`, the VMA table is duplicated and file refs are bumped; the child faults in independently. On `exit`, all VMAs are unmapped and (for `MAP_SHARED`) written back.
+
 

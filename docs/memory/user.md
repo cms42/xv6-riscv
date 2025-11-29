@@ -60,4 +60,10 @@
 - `user/ulib.c`
 - `user/umalloc.c`
 
+#### Memory-mapped files (LAB_MMAP)
+- API: `void* mmap(void* addr, size_t len, int prot, int flags, int fd, off_t off)` and `int munmap(void* addr, size_t len)`; only `addr=0`, `off=0`, and `flags` in `{MAP_PRIVATE, MAP_SHARED}` are supported.
+- Protection bits: `PROT_READ`, `PROT_WRITE` (execute is defined but not required by the tests). A read/write `MAP_SHARED` mapping requires the file to be opened with write permissions.
+- `mmap` returns a kernel-chosen VA for the mapping and does not allocate physical memory up front. First access to each page faults and loads from the file lazily.
+- `munmap` unmaps from the start, end, or entire mapping. For `MAP_SHARED`, modified pages are written back to the file upon unmap or process exit.
+
 

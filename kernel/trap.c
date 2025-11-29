@@ -68,9 +68,24 @@ usertrap(void)
     syscall();
   } else if((which_dev = devintr()) != 0){
     // ok
-  } else if((r_scause() == 15 || r_scause() == 13) &&
-            vmfault(p->pagetable, r_stval(), (r_scause() == 13)? 1 : 0) != 0) {
-    // page fault on lazily-allocated page
+  } else if((r_scause() == 15 || r_scause() == 13)) {
+    uint64 va = r_stval();
+    int is_read = (r_scause() == 13) ? 1 : 0;
+    int is_write = (r_scause() == 15) ? 1 : 0;
+    // First try lazy sbrk faults
+    if(vmfault(p->pagetable, va, is_read) != 0) {
+      // handled by lazy allocator
+    } else {
+#ifdef LAB_MMAP
+      if(mmap_handle_pagefault(p, va, is_write) == 0) {
+        // handled by mmap
+      } else
+#endif
+      {
+        printf("usertrap(): unexpected page fault pid=%d va=0x%lx\n", p->pid, va);
+        setkilled(p);
+      }
+    }
   } else {
     printf("usertrap(): unexpected scause 0x%lx pid=%d\n", r_scause(), p->pid);
     printf("            sepc=0x%lx stval=0x%lx\n", r_sepc(), r_stval());

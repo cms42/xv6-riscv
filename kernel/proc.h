@@ -114,4 +114,16 @@ struct proc {
   struct file *ofile[NOFILE];  // Open files
   struct inode *cwd;           // Current directory
   char name[16];               // Process name (debugging)
+#ifdef LAB_MMAP
+  // Memory-mapped file regions (fixed-size table)
+  struct vma {
+    uint64 start;     // start VA (page-aligned)
+    uint64 end;       // end VA (exclusive, page-aligned)
+    int prot;         // PROT_* bits
+    int flags;        // MAP_SHARED or MAP_PRIVATE
+    struct file *f;   // backing file (ref-held)
+    uint off;         // file offset (bytes), 0 for this lab
+    int used;         // slot in use
+  } vmas[16];
+#endif
 };

@@ -1,5 +1,5 @@
 #ifdef LAB_MMAP
-gtypedef unsigned long size_t;
+typedef unsigned long size_t;
 typedef long int off_t;
 #endif
 struct buf;
@@ -160,6 +160,12 @@ void            argaddr(int, uint64 *);
 int             fetchstr(uint64, char*, int);
 int             fetchaddr(uint64, uint64*);
 void            syscall();
+// mmap helpers (LAB_MMAP)
+#ifdef LAB_MMAP
+int             mmap_handle_pagefault(struct proc *p, uint64 va, int is_write);
+void            mmap_cleanup_proc(struct proc *p);
+void            mmap_fork_copy(struct proc *child, struct proc *parent);
+#endif
 
 // trap.c
 extern uint     ticks;
