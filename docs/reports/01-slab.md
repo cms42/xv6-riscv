@@ -41,3 +41,21 @@
 - User-space: 
   - `user/slabtest.c`: 测试pipe和sysexec等功能
   - `user/slabfuzz.c`: 通过pipe实现的间接fuzztest
+
+## 问题修复记录
+
+### usertests 内存泄漏问题
+
+**现象**:
+在运行 `usertests` 时，出现 "FAILED -- lost some free pages" 错误。这表明系统中有内存页在测试结束后没有被正确释放回系统空闲列表。
+
+**原因**:
+Slab 最初的实现只支持从 `kalloc` 申请页面来扩充缓存，但未实现当 Slab 变空时归还页面的逻辑。当一个 Slab 页中的所有对象都被 `kmfree` 释放后，该页面仍然保留在 Slab 缓存链表中，没有归还给底层的页分配器 (`kfree`)。随着测试进行，大量页面滞留在 Slab 分配器中，导致系统级空闲页检测失败。
+
+**解决方案**:
+在 `kernel/kmem.c` 的 `kmfree` 函数中增加了回收逻辑：
+1. 在释放对象时，检查所属 Slab 是否已完全变空（`nfree == max_obj`）。
+2. 如果 Slab 完全空闲，将其从链表中移除。
+3. 调用 `kfree()` 将物理页归还给系统。
+
+修复后，`usertests` 不再报告丢失空闲页的错误。
