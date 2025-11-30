@@ -7,16 +7,25 @@
 
 // Small-object allocator built on pages from kalloc().
 // - Caches for sizes: 16, 32, 64, 128, 256, 512, 1024, 2048 bytes.
-// - Each slab is one page; free list is embedded in freed objects.
+// - Each slab is one page.
+// - Free objects are tracked in a singly-linked list within the slab.
+// - Slab metadata is stored at the beginning of the page.
+// - Pages are freed to kalloc() when completely empty.
 
 struct free_node {
   struct free_node *next;
 };
 
+struct slab {
+  struct slab *next;          // Next slab in the partial list
+  struct free_node *freelist; // List of free objects in this slab
+  int nfree;                  // Number of free objects
+};
+
 struct slab_cache {
   struct spinlock lock;
   int objsize;
-  struct free_node *freelist;  // singly-linked free objects
+  struct slab *slabs; // List of slabs with free space (partial slabs)
 };
 
 static struct slab_cache caches[] = {
@@ -64,21 +73,6 @@ kmem_init(void)
   }
 }
 
-static void
-refill_cache(struct slab_cache *c)
-{
-  // Allocate a page and carve it into fixed-size objects.
-  char *page = (char*)kalloc();
-  if(page == 0)
-    return;
-  int nobj = PGSIZE / c->objsize;
-  for(int i = 0; i < nobj; i++){
-    struct free_node *node = (struct free_node*)(page + i * c->objsize);
-    node->next = c->freelist;
-    c->freelist = node;
-  }
-}
-
 void*
 kmalloc(int size)
 {
@@ -98,14 +92,61 @@ kmalloc(int size)
     return 0;
 
   acquire(&c->lock);
-  if(c->freelist == 0)
-    refill_cache(c);
-  if(c->freelist == 0){
-    release(&c->lock);
-    return 0;
+
+  struct slab *s = c->slabs;
+  if(s == 0){
+    // No partial slabs, allocate a new page
+    char *page = (char*)kalloc();
+    if(page == 0){
+      release(&c->lock);
+      return 0;
+    }
+
+    s = (struct slab*)page;
+    s->nfree = 0;
+    s->freelist = 0;
+    
+    // Initialize objects
+    // Start after the slab header
+    // We don't strictly need to align to objsize, but 8-byte alignment is good.
+    // sizeof(struct slab) is typically 24 bytes (8-aligned).
+    
+    uint64 start = (uint64)page + sizeof(struct slab);
+    // Align to 8 bytes (should be already, but just in case)
+    // start = (start + 7) & ~7; 
+    
+    int avail = PGSIZE - (start - (uint64)page);
+    int nobj = avail / c->objsize;
+    
+    for(int i = 0; i < nobj; i++){
+      struct free_node *node = (struct free_node*)((char*)start + i * c->objsize);
+      node->next = s->freelist;
+      s->freelist = node;
+      s->nfree++;
+    }
+
+    // Add to head of partial list
+    s->next = c->slabs;
+    c->slabs = s;
   }
-  struct free_node *node = c->freelist;
-  c->freelist = node->next;
+
+  // Allocate object from s (which is at head of c->slabs)
+  struct free_node *node = s->freelist;
+  if(node == 0){
+    // Should not happen if s is in c->slabs
+    release(&c->lock);
+    return 0; // Panic?
+  }
+  
+  s->freelist = node->next;
+  s->nfree--;
+
+  // If slab became full, remove from partial list
+  if(s->nfree == 0){
+    c->slabs = s->next;
+    s->next = 0; 
+  }
+
   release(&c->lock);
   return (void*)node;
 }
@@ -120,18 +161,55 @@ kmfree(void *p, int size)
       kfree(p);
       return;
     }
-    return; // unsupported multi-page free
+    return; 
   }
+
   struct slab_cache *c = pick_cache(size);
   if(c == 0)
     return;
-  struct free_node *node = (struct free_node*)p;
+
   acquire(&c->lock);
-  node->next = c->freelist;
-  c->freelist = node;
+
+  // Find slab metadata at start of page
+  struct slab *s = (struct slab*)PGROUNDDOWN((uint64)p);
+  
+  int was_full = (s->nfree == 0);
+
+  struct free_node *node = (struct free_node*)p;
+  node->next = s->freelist;
+  s->freelist = node;
+  s->nfree++;
+
+  if(was_full){
+    // It was full (not in list), now partial. Add to list.
+    s->next = c->slabs;
+    c->slabs = s;
+  }
+
+  // Check if slab is completely empty
+  // Re-calculate max objects to verify
+  uint64 start = (uint64)s + sizeof(struct slab);
+  int avail = PGSIZE - (start - (uint64)s);
+  int max_obj = avail / c->objsize;
+
+  if(s->nfree == max_obj){
+    // Slab is empty, free the page.
+    // Remove s from c->slabs
+    struct slab **pp = &c->slabs;
+    int found = 0;
+    while(*pp){
+      if(*pp == s){
+        *pp = s->next;
+        found = 1;
+        break;
+      }
+      pp = &(*pp)->next;
+    }
+    // Should be found
+    if(found){
+      kfree((void*)s);
+    }
+  }
+
   release(&c->lock);
 }
-
-// selftest moved to kernel/tests/kmemtest.c
-
-
