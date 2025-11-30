@@ -36,3 +36,4 @@
 #define SYS_pgpte     33
 #define SYS_kpgtbl    34
 #define SYS_signal    35
+#define SYS_hugepage_stats 36

@@ -52,3 +52,4 @@ entry("signal");
 entry("sigreturn");
 entry("mmap");
 entry("munmap");
+entry("hugepage_stats");

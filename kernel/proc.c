@@ -186,6 +186,11 @@ freeproc(struct proc *p)
   p->xstate = 0;
   p->pending_signals = 0;
   p->tf_backup_valid = 0;
+#ifdef LAB_KTHREAD
+  p->is_kthread = 0;
+  p->kthread_func = 0;
+  p->kthread_arg = 0;
+#endif
   for(int i = 0; i < MAXSIG; i++)
     p->handlers[i] = 0;
   p->state = UNUSED;
@@ -288,6 +293,46 @@ growproc(int n)
   return 0;
 }
 
+#ifdef LAB_KTHREAD
+// kthread helper
+void
+kthread_entry(void)
+{
+  struct proc *p = myproc();
+  release(&p->lock);
+  if(p->kthread_func)
+    p->kthread_func(p->kthread_arg);
+  kexit(0);
+}
+
+struct proc*
+kthread_create(void (*func)(void *), void *arg, char *name)
+{
+  struct proc *p;
+
+  p = allocproc();
+  if(p == 0)
+    return 0;
+
+  p->is_kthread = 1;
+  p->kthread_func = func;
+  p->kthread_arg = arg;
+  safestrcpy(p->name, name, sizeof(p->name));
+
+  p->sz = 0;
+  // Clear trapframe
+  memset(p->trapframe, 0, sizeof(struct trapframe));
+
+  // Set up context
+  p->context.ra = (uint64)kthread_entry;
+  p->context.sp = p->kstack + PGSIZE;
+
+  p->state = RUNNABLE;
+  release(&p->lock);
+  return p;
+}
+#endif
+
 // Create a new process, copying the parent.
 // Sets up child kernel stack to return as if from fork() system call.
 int
@@ -296,6 +341,11 @@ kfork(void)
   int i, pid;
   struct proc *np;
   struct proc *p = myproc();
+
+#ifdef LAB_KTHREAD
+  if(p->is_kthread)
+    panic("kthread fork");
+#endif
 
   // Allocate process.
   if((np = allocproc()) == 0){

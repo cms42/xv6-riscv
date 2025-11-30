@@ -42,6 +42,9 @@ int ugetpid(void);
 uint64 pgpte(void*);
 void kpgtbl(void);
 #endif
+#ifdef LAB_KTHREAD
+int hugepage_stats(void*);
+#endif
 #ifdef LAB_MMAP
 // mmap/munmap API (subset)
 void* mmap(void*, size_t, int, int, int, off_t);

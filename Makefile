@@ -22,6 +22,7 @@ OBJS = \
   $K/syscall.o \
   $K/sysproc.o \
   $K/mmap.o \
+  $K/kpage.o \
   $K/bio.o \
   $K/fs.o \
   $K/log.o \
@@ -211,6 +212,15 @@ UPROGS=\
 	$U/_sigtest\
 
 
+ifeq ($(LAB),kthread)
+XCFLAGS += -DLAB_KTHREAD
+UPROGS += \
+	$U/_kthreadtest\
+	$U/_hugepage_test\
+	$U/_hugepage_test2\
+	$U/_hugepage_test3
+endif
+
 
 ifeq ($(LAB),util)
 UPROGS += \
@@ -294,10 +304,10 @@ UPROGS += \
 endif
 
 UEXTRA=
-ifeq ($(LAB),util)
-	UEXTRA += user/findtest.sh
-	UEXTRA += user/sixfive.txt
-	UPROGS += $U/_memdump
+ifeq ($(LAB),kthread)
+UPROGS += \
+	$U/_hugepage_test \
+	$U/_hugepage_test2
 endif
 ifeq ($(LAB),syscall)
 	UEXTRA += user/exec.sh

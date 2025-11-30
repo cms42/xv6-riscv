@@ -49,6 +49,11 @@ usertrap(void)
   w_stvec((uint64)kernelvec);  //DOC: kernelvec
 
   struct proc *p = myproc();
+
+#ifdef LAB_KTHREAD
+  if(p->is_kthread)
+    panic("kthread in usertrap");
+#endif
   
   // save user program counter.
   p->trapframe->epc = r_sepc();
@@ -73,7 +78,9 @@ usertrap(void)
   } else if((r_scause() == 15 || r_scause() == 13)) {
     uint64 va = r_stval();
     int is_read = (r_scause() == 13) ? 1 : 0;
+#ifdef LAB_MMAP
     int is_write = (r_scause() == 15) ? 1 : 0;
+#endif
     // First try lazy sbrk faults
     if(vmfault(p->pagetable, va, is_read) != 0) {
       // handled by lazy allocator

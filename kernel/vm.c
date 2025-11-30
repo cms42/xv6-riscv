@@ -102,7 +102,7 @@ walk(pagetable_t pagetable, uint64 va, int alloc)
     pte_t *pte = &pagetable[PX(level, va)];
     if(*pte & PTE_V) {
       pagetable = (pagetable_t)PTE2PA(*pte);
-#ifdef LAB_PGTBL
+#if defined(LAB_PGTBL) || defined(LAB_KTHREAD)
       if(PTE_LEAF(*pte)) {
         return pte;
       }
@@ -240,6 +240,40 @@ mappages(pagetable_t pagetable, uint64 va, uint64 size, uint64 pa, int perm)
       break;
     a += PGSIZE;
     pa += PGSIZE;
+  }
+  return 0;
+}
+
+// Create PTEs for a virtual address starting at va that refer to
+// a physical address starting at pa.
+// va and size MUST be 2MB-aligned.
+// Returns 0 on success, -1 if walk() couldn't
+// allocate a needed page-table page.
+int
+mappages_huge(pagetable_t pagetable, uint64 va, uint64 pa, int perm)
+{
+  if((va % SUPERPGSIZE) != 0)
+    panic("mappages_huge: va not aligned");
+
+  if((pa % SUPERPGSIZE) != 0)
+    panic("mappages_huge: pa not aligned");
+
+  for(int level = 2; level > 0; level--) {
+    pte_t *pte = &pagetable[PX(level, va)];
+    if(level == 1) {
+      if(*pte & PTE_V)
+        panic("mappages_huge: remap");
+      *pte = PA2PTE(pa) | perm | PTE_V;
+      return 0;
+    }
+    if(*pte & PTE_V) {
+      pagetable = (pagetable_t)PTE2PA(*pte);
+    } else {
+      if((pagetable = (pde_t*)kalloc()) == 0)
+        return -1;
+      memset(pagetable, 0, PGSIZE);
+      *pte = PA2PTE(pagetable) | PTE_V;
+    }
   }
   return 0;
 }

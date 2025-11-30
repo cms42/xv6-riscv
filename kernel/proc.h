@@ -119,6 +119,11 @@ struct proc {
   void (*handlers[MAXSIG])(int); // 信号处理函数指针数组
   struct trapframe tf_backup;   // 保存陷阱帧
   int tf_backup_valid;          // 标记 tf_backup 是否有效
+#ifdef LAB_KTHREAD
+  int is_kthread;           // 标志位：1 表示为内核线程，0 表示为普通进程
+  void (*kthread_func)(void *); // 内核线程的入口函数
+  void *kthread_arg;        // 内核线程的参数
+#endif
 #ifdef LAB_MMAP
   // Memory-mapped file regions (fixed-size table)
   struct vma {

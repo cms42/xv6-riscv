@@ -35,6 +35,11 @@ kexec(char *path, char **argv)
   pagetable_t pagetable = 0, oldpagetable;
   struct proc *p = myproc();
 
+#ifdef LAB_KTHREAD
+  if(p->is_kthread)
+    panic("kthread exec");
+#endif
+
   begin_op();
 
   // Open the executable file.

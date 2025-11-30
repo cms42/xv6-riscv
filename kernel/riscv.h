@@ -360,7 +360,7 @@ typedef uint64 *pagetable_t; // 512 PTEs
 #define PGSIZE 4096 // bytes per page
 #define PGSHIFT 12  // bits of offset within a page
 
-#ifdef LAB_PGTBL
+#if defined(LAB_PGTBL) || defined(LAB_KTHREAD)
 #define SUPERPGSIZE (2 * (1 << 20)) // bytes per page
 #define SUPERPGROUNDUP(sz)  (((sz)+SUPERPGSIZE-1) & ~(SUPERPGSIZE-1))
 #define SUPERPGROUNDDOWN(sz) (SUPERPGROUNDUP(sz)-SUPERPGSIZE)
@@ -377,7 +377,7 @@ typedef uint64 *pagetable_t; // 512 PTEs
 
 
 
-#if defined(LAB_MMAP) || defined(LAB_PGTBL) || defined(LAB_COW)
+#if defined(LAB_MMAP) || defined(LAB_PGTBL) || defined(LAB_COW) || defined(LAB_KTHREAD)
 #define PTE_LEAF(pte) (((pte) & PTE_R) | ((pte) & PTE_W) | ((pte) & PTE_X))
 #endif
 

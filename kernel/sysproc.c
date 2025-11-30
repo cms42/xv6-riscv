@@ -176,6 +176,34 @@ sys_sigreturn(void)
   return p->trapframe->a0; 
 }
 
+#ifdef LAB_KTHREAD
+uint64
+sys_hugepage_stats(void)
+{
+  uint64 stats_ptr;
+  argaddr(0, &stats_ptr);
+  
+  uint64 total, attempts, success, failures, pages;
+  hugepage_get_stats(&total, &attempts, &success, &failures, &pages);
+  
+  // Copy stats to user space
+  struct {
+    uint64 total_scans;
+    uint64 collapse_attempts;
+    uint64 collapse_success;
+    uint64 collapse_failures;
+    uint64 pages_collapsed;
+  } user_stats = {
+    total, attempts, success, failures, pages
+  };
+  
+  if(copyout(myproc()->pagetable, stats_ptr, (char*)&user_stats, sizeof(user_stats)) < 0)
+    return -1;
+    
+  return 0;
+}
+#endif
+
 // return how many clock tick interrupts have occurred
 // since start.
 uint64

@@ -36,6 +36,10 @@ main()
     fileinit();      // file table
     virtio_disk_init(); // emulated hard disk
     userinit();      // first user process
+#ifdef LAB_KTHREAD
+    hugepage_init(); // initialize hugepage statistics
+    kthread_create(khugepaged_main, 0, "khugepaged"); // start khugepaged daemon
+#endif
     __sync_synchronize();
     started = 1;
   } else {

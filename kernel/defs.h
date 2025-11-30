@@ -99,6 +99,12 @@ void            printfinit(void);
 int             cpuid(void);
 void            kexit(int);
 int             kfork(void);
+#ifdef LAB_KTHREAD
+struct proc*    kthread_create(void (*func)(void *), void *arg, char *name);
+void            khugepaged_main(void *);
+void            hugepage_init(void);
+void            hugepage_get_stats(uint64 *, uint64 *, uint64 *, uint64 *, uint64 *);
+#endif
 int             growproc(int);
 void            proc_mapstacks(pagetable_t);
 pagetable_t     proc_pagetable(struct proc *);
@@ -188,6 +194,7 @@ void            kvminit(void);
 void            kvminithart(void);
 void            kvmmap(pagetable_t, uint64, uint64, uint64, int);
 int             mappages(pagetable_t, uint64, uint64, uint64, int);
+int             mappages_huge(pagetable_t, uint64, uint64, int);
 #ifdef LAB_PGTBL
 int             mappages_super(pagetable_t pagetable, uint64 va, uint64 pa, int perm);
 pte_t *         walk_level(pagetable_t pagetable, uint64 va, int level, int alloc);
