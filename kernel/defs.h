@@ -66,6 +66,8 @@ void            ireclaim(int);
 void*           kalloc(void);
 void            kfree(void *);
 void            kinit(void);
+void*           kalloc_huge(void);
+void            kfree_huge(void *);
 #ifdef LAB_PGTBL
 void*           superalloc(void);
 void            superfree(void *);

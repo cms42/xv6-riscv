@@ -18,50 +18,60 @@ struct run {
   struct run *next;
 };
 
-struct {
-  struct spinlock lock;
-  struct run *freelist;
-} kmem;
+#define MAX_ORDER 11
+#define MIN_ORDER 0
 
-#ifdef LAB_PGTBL
-// Superpage (2 MiB) allocator. Maintains a small pool carved from top of RAM.
-struct super_run {
-  struct super_run *next;
+struct page {
+  uint8 order;
+  uint8 allocated;
 };
 
 struct {
   struct spinlock lock;
-  struct super_run *freelist;
-} super_kmem;
+  struct run *freelist[MAX_ORDER + 1];
+  struct page *pages;
+  uint64 n_pages;
+} buddy;
 
-#define N_SUPERPG_POOL 32
-#endif
+uint64
+pa2idx(void *pa)
+{
+  return ((uint64)pa - KERNBASE) / PGSIZE;
+}
+
+void*
+idx2pa(uint64 idx)
+{
+  return (void*)(KERNBASE + idx * PGSIZE);
+}
 
 void
 kinit()
 {
-  initlock(&kmem.lock, "kmem");
-#ifdef LAB_PGTBL
-  initlock(&super_kmem.lock, "super_kmem");
-  // Reserve a pool of 2 MiB-aligned superpages from the top of RAM.
-  uint64 reserve_end = PHYSTOP;
-  uint64 reserve_start = reserve_end;
-  uint64 want = (uint64)N_SUPERPG_POOL * SUPERPGSIZE;
-  if (reserve_end > (uint64)end + want) {
-    reserve_start = SUPERPGROUNDDOWN(reserve_end - want);
+  initlock(&buddy.lock, "buddy");
+  
+  uint64 phystop = PHYSTOP;
+  uint64 kernbase = KERNBASE;
+  buddy.n_pages = (phystop - kernbase) / PGSIZE;
+  
+  // Place metadata at the end of the kernel
+  buddy.pages = (struct page*)PGROUNDUP((uint64)end);
+  
+  uint64 metadata_size = sizeof(struct page) * buddy.n_pages;
+  void *metadata_end = (void*)((uint64)buddy.pages + metadata_size);
+  
+  // Initialize metadata
+  // Mark all as allocated so we can free the available ones
+  memset(buddy.pages, 0, metadata_size);
+  for(int i = 0; i < buddy.n_pages; i++){
+    buddy.pages[i].allocated = 1;
+    buddy.pages[i].order = 0;
   }
-  // Initialize superpage free list.
-  super_kmem.freelist = 0;
-  for (uint64 p = reserve_start; p + SUPERPGSIZE <= reserve_end; p += SUPERPGSIZE) {
-    struct super_run *r = (struct super_run *)p;
-    r->next = super_kmem.freelist;
-    super_kmem.freelist = r;
-  }
-  // Free remaining range to regular 4 KiB allocator.
-  freerange(end, (void*)reserve_start);
-#else
-  freerange(end, (void*)PHYSTOP);
-#endif
+  
+  // The actual free memory starts after the metadata
+  void *free_start = (void*)PGROUNDUP((uint64)metadata_end);
+  
+  freerange(free_start, (void*)phystop);
 }
 
 void
@@ -82,18 +92,106 @@ kfree(void *pa)
 {
   struct run *r;
 
-  if(((uint64)pa % PGSIZE) != 0 || (char*)pa < end || (uint64)pa >= PHYSTOP)
+  if(((uint64)pa % PGSIZE) != 0 || (char*)pa < (char*)KERNBASE || (uint64)pa >= PHYSTOP)
     panic("kfree");
 
-  // Fill with junk to catch dangling refs.
-  memset(pa, 1, PGSIZE);
+  acquire(&buddy.lock);
+  
+  uint64 idx = pa2idx(pa);
+  
+  if(buddy.pages[idx].allocated == 0) {
+    release(&buddy.lock);
+    panic("kfree: double free");
+  }
+  
+  uint8 order = buddy.pages[idx].order;
+  buddy.pages[idx].allocated = 0;
 
-  r = (struct run*)pa;
+  while(order < MAX_ORDER) {
+    uint64 buddy_idx = idx ^ (1 << order);
+    
+    if(buddy_idx >= buddy.n_pages) break;
+    
+    if(buddy.pages[buddy_idx].allocated == 0 && buddy.pages[buddy_idx].order == order) {
+      // Merge with buddy
+      struct run **pp = &buddy.freelist[order];
+      struct run *b = (struct run*)idx2pa(buddy_idx);
+      int found = 0;
+      
+      // Remove buddy from list
+      while(*pp) {
+        if(*pp == b) {
+          *pp = b->next;
+          found = 1;
+          break;
+        }
+        pp = &(*pp)->next;
+      }
+      
+      if(!found) {
+        // Should not happen if metadata is consistent
+        release(&buddy.lock);
+        panic("kfree: buddy inconsistent");
+      }
+      
+      if(buddy_idx < idx) idx = buddy_idx;
+      
+      order++;
+      buddy.pages[idx].order = order;
+    } else {
+      break;
+    }
+  }
+  
+  r = (struct run*)idx2pa(idx);
+  r->next = buddy.freelist[order];
+  buddy.freelist[order] = r;
+  
+  release(&buddy.lock);
+}
 
-  acquire(&kmem.lock);
-  r->next = kmem.freelist;
-  kmem.freelist = r;
-  release(&kmem.lock);
+void *
+kalloc_order(int k)
+{
+  struct run *r;
+  
+  acquire(&buddy.lock);
+  
+  int j = k;
+  while(j <= MAX_ORDER && buddy.freelist[j] == 0) {
+    j++;
+  }
+  
+  if(j > MAX_ORDER) {
+    release(&buddy.lock);
+    return 0;
+  }
+  
+  r = buddy.freelist[j];
+  buddy.freelist[j] = r->next;
+  
+  uint64 idx = pa2idx(r);
+  
+  while(j > k) {
+    j--;
+    uint64 buddy_idx = idx ^ (1 << j);
+    struct run *b = (struct run*)idx2pa(buddy_idx);
+    
+    b->next = buddy.freelist[j];
+    buddy.freelist[j] = b;
+    
+    buddy.pages[buddy_idx].order = j;
+    buddy.pages[buddy_idx].allocated = 0;
+    buddy.pages[idx].order = j;
+  }
+  
+  buddy.pages[idx].allocated = 1;
+  buddy.pages[idx].order = k;
+  
+  release(&buddy.lock);
+  
+  memset((char*)r, 5, (PGSIZE << k)); 
+  return (void*)r;
 }
 
 // Allocate one 4096-byte page of physical memory.
@@ -102,44 +200,17 @@ kfree(void *pa)
 void *
 kalloc(void)
 {
-  struct run *r;
-
-  acquire(&kmem.lock);
-  r = kmem.freelist;
-  if(r)
-    kmem.freelist = r->next;
-  release(&kmem.lock);
-
-  if(r)
-    memset((char*)r, 5, PGSIZE); // fill with junk
-  return (void*)r;
+  return kalloc_order(0);
 }
 
-#ifdef LAB_PGTBL
 void *
-superalloc(void)
+kalloc_huge(void)
 {
-  struct super_run *r;
-  acquire(&super_kmem.lock);
-  r = super_kmem.freelist;
-  if (r)
-    super_kmem.freelist = r->next;
-  release(&super_kmem.lock);
-  if (r)
-    memset((char*)r, 5, SUPERPGSIZE);
-  return (void*)r;
+  return kalloc_order(9);
 }
 
 void
-superfree(void *pa)
+kfree_huge(void *pa)
 {
-  if(((uint64)pa % SUPERPGSIZE) != 0 || (char*)pa < end || (uint64)pa > PHYSTOP)
-    panic("superfree");
-  memset(pa, 1, SUPERPGSIZE);
-  struct super_run *r = (struct super_run *)pa;
-  acquire(&super_kmem.lock);
-  r->next = super_kmem.freelist;
-  super_kmem.freelist = r;
-  release(&super_kmem.lock);
+  kfree(pa);
 }
-#endif
