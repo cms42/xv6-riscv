@@ -323,11 +323,67 @@ sys_open(void)
       return -1;
     }
   } else {
-    if((ip = namei(path)) == 0){
+    char name[DIRSIZ];
+    struct inode *dp = nameiparent(path, name);
+    if(dp == 0){
       end_op();
       return -1;
     }
+    
+    ilock(dp);
+    if((ip = dirlookup(dp, name, 0)) == 0){
+      iunlockput(dp);
+      end_op();
+      return -1;
+    }
+    iunlock(dp);
     ilock(ip);
+    
+    if(ip->type == T_SYMLINK && !(omode & O_NOFOLLOW)){
+      int depth = 0;
+      char target[MAXPATH];
+      while(ip->type == T_SYMLINK){
+        if(depth >= 10){
+          iunlockput(ip);
+          iput(dp);
+          end_op();
+          return -1;
+        }
+        if(readi(ip, 0, (uint64)target, 0, MAXPATH) < 0){
+          iunlockput(ip);
+          iput(dp);
+          end_op();
+          return -1;
+        }
+        iunlockput(ip);
+        
+        if(target[0] == '/'){
+          iput(dp);
+          dp = nameiparent(target, name);
+        } else {
+          struct inode *new_dp = nameiparent_from(dp, target, name);
+          iput(dp);
+          dp = new_dp;
+        }
+        
+        if(dp == 0){
+          end_op();
+          return -1;
+        }
+        
+        ilock(dp);
+        if((ip = dirlookup(dp, name, 0)) == 0){
+          iunlockput(dp);
+          end_op();
+          return -1;
+        }
+        iunlock(dp);
+        ilock(ip);
+        depth++;
+      }
+    }
+    iput(dp);
+
     if(ip->type == T_DIR && omode != O_RDONLY){
       iunlockput(ip);
       end_op();
@@ -384,6 +440,38 @@ sys_mkdir(void)
   iunlockput(ip);
   end_op();
   return 0;
+}
+
+uint64
+sys_readlink(void)
+{
+  char path[MAXPATH];
+  uint64 addr;
+  int n;
+  struct inode *ip;
+
+  if(argstr(0, path, MAXPATH) < 0)
+    return -1;
+  argint(2, &n);
+  argaddr(1, &addr);
+
+  begin_op();
+  if((ip = namei(path)) == 0){
+    end_op();
+    return -1;
+  }
+
+  ilock(ip);
+  if(ip->type != T_SYMLINK){
+    iunlockput(ip);
+    end_op();
+    return -1;
+  }
+
+  int r = readi(ip, 1, addr, 0, n);
+  iunlockput(ip);
+  end_op();
+  return r;
 }
 
 uint64
@@ -499,16 +587,44 @@ sys_pipe(void)
     if(fd0 >= 0)
       p->ofile[fd0] = 0;
     fileclose(rf);
+    if(fd1 >= 0)
+      p->ofile[fd1] = 0;
     fileclose(wf);
     return -1;
   }
   if(copyout(p->pagetable, fdarray, (char*)&fd0, sizeof(fd0)) < 0 ||
-     copyout(p->pagetable, fdarray+sizeof(fd0), (char *)&fd1, sizeof(fd1)) < 0){
+     copyout(p->pagetable, fdarray+sizeof(fd0), (char*)&fd1, sizeof(fd1)) < 0){
     p->ofile[fd0] = 0;
     p->ofile[fd1] = 0;
     fileclose(rf);
     fileclose(wf);
     return -1;
   }
+  return 0;
+}
+
+uint64
+sys_symlink(void)
+{
+  char target[MAXPATH], path[MAXPATH];
+  struct inode *ip;
+
+  if(argstr(0, target, MAXPATH) < 0 || argstr(1, path, MAXPATH) < 0)
+    return -1;
+
+  begin_op();
+  if((ip = create(path, T_SYMLINK, 0, 0)) == 0){
+    end_op();
+    return -1;
+  }
+
+  if(writei(ip, 0, (uint64)target, 0, strlen(target) + 1) != strlen(target) + 1){
+    iunlockput(ip);
+    end_op();
+    return -1;
+  }
+
+  iunlockput(ip);
+  end_op();
   return 0;
 }

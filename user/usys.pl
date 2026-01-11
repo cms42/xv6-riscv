@@ -37,6 +37,8 @@ entry("fstat");
 entry("link");
 entry("mkdir");
 entry("chdir");
+entry("symlink");
+entry("readlink");
 entry("dup");
 entry("getpid");
 entry("sbrk");

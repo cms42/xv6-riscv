@@ -24,6 +24,8 @@ int fstat(int fd, struct stat*);
 int link(const char*, const char*);
 int mkdir(const char*);
 int chdir(const char*);
+int symlink(const char*, const char*);
+int readlink(const char*, char*, int);
 int dup(int);
 int getpid(void);
 char* sys_sbrk(int,int);
