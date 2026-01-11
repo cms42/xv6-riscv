@@ -876,8 +876,8 @@ skipelem(char *path, char *name)
   while(*path != '/' && *path != 0)
     path++;
   len = path - s;
-  if(len >= DIRSIZ)
-    memmove(name, s, DIRSIZ);
+  if(len >= MAXNAMELEN)
+    memmove(name, s, MAXNAMELEN);
   else {
     memmove(name, s, len);
     name[len] = 0;

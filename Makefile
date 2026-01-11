@@ -292,7 +292,8 @@ ifeq ($(LAB),fs)
 UPROGS += \
 	$U/_bigwrite\
 	$U/_hugefile\
-	$U/_symlinktest
+	$U/_symlinktest\
+	$U/_hardlinktest
 endif
 
 
