@@ -52,6 +52,7 @@ struct dinode {
 
 // Directory is a file containing a sequence of dirent structures.
 #define DIRSIZ 14
+#define MAXNAMELEN 64 // Added for Long Filenames lab
 
 // The name field may have DIRSIZ characters and not end in a NUL
 // character.

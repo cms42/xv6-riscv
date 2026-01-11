@@ -703,7 +703,7 @@ writei(struct inode *ip, int user_src, uint64 src, uint off, uint n)
 int
 namecmp(const char *s, const char *t)
 {
-  return strncmp(s, t, DIRSIZ);
+  return strncmp(s, t, MAXNAMELEN);
 }
 
 // Look for a directory entry in a directory.
@@ -713,22 +713,55 @@ dirlookup(struct inode *dp, char *name, uint *poff)
 {
   uint off, inum;
   struct dirent de;
+  char buf[MAXNAMELEN];
+  int buf_off = 0;
 
   if(dp->type != T_DIR)
     panic("dirlookup not DIR");
 
+  memset(buf, 0, sizeof(buf));
+
   for(off = 0; off < dp->size; off += sizeof(de)){
     if(readi(dp, 0, (uint64)&de, off, sizeof(de)) != sizeof(de))
       panic("dirlookup read");
-    if(de.inum == 0)
+    
+    if(de.inum == 0) {
+      buf_off = 0;
+      memset(buf, 0, sizeof(buf));
       continue;
-    if(namecmp(name, de.name) == 0){
-      // entry matches path element
-      if(poff)
-        *poff = off;
-      inum = de.inum;
-      return iget(dp->dev, inum);
     }
+
+    if(de.inum == 0xFFFF) {
+      if(buf_off + DIRSIZ <= MAXNAMELEN) {
+        memmove(buf + buf_off, de.name, DIRSIZ);
+        buf_off += DIRSIZ;
+      }
+      continue;
+    }
+
+    // Main slot or short name
+    if(de.name[0] == 0 && buf_off > 0) {
+      // It's a long name main slot
+      if(strncmp(name, buf, MAXNAMELEN) == 0){
+        // Found
+        if(poff)
+          *poff = off;
+        inum = de.inum;
+        return iget(dp->dev, inum);
+      }
+    } else {
+      // Short name or mismatch
+      if(strncmp(name, de.name, DIRSIZ) == 0){
+        if(poff)
+          *poff = off;
+        inum = de.inum;
+        return iget(dp->dev, inum);
+      }
+    }
+    
+    // Reset buffer after checking main slot or short name
+    buf_off = 0;
+    memset(buf, 0, sizeof(buf));
   }
 
   return 0;
@@ -742,6 +775,8 @@ dirlink(struct inode *dp, char *name, uint inum)
   int off;
   struct dirent de;
   struct inode *ip;
+  int len = strlen(name);
+  int slots_needed;
 
   // Check that name is not present.
   if((ip = dirlookup(dp, name, 0)) != 0){
@@ -749,18 +784,66 @@ dirlink(struct inode *dp, char *name, uint inum)
     return -1;
   }
 
-  // Look for an empty dirent.
-  for(off = 0; off < dp->size; off += sizeof(de)){
-    if(readi(dp, 0, (uint64)&de, off, sizeof(de)) != sizeof(de))
-      panic("dirlink read");
-    if(de.inum == 0)
-      break;
+  if(len > DIRSIZ) {
+    slots_needed = (len + DIRSIZ - 1) / DIRSIZ + 1;
+  } else {
+    slots_needed = 1;
   }
 
-  strncpy(de.name, name, DIRSIZ);
-  de.inum = inum;
-  if(writei(dp, 0, (uint64)&de, off, sizeof(de)) != sizeof(de))
-    return -1;
+  // Look for slots_needed empty dirents.
+  int found = 0;
+  int start_off = 0;
+
+  for(off = 0; off < dp->size; off += sizeof(de)){
+    int k;
+    int possible = 1;
+    for(k = 0; k < slots_needed; k++){
+      if(off + k*sizeof(de) >= dp->size)
+        break;
+      if(readi(dp, 0, (uint64)&de, off + k*sizeof(de), sizeof(de)) != sizeof(de))
+        panic("dirlink read");
+      if(de.inum != 0){
+        possible = 0;
+        break;
+      }
+    }
+    if(possible){
+      found = 1;
+      start_off = off;
+      break;
+    }
+  }
+
+  if(!found)
+    start_off = dp->size;
+
+  if(len <= DIRSIZ){
+    strncpy(de.name, name, DIRSIZ);
+    de.inum = inum;
+    if(writei(dp, 0, (uint64)&de, start_off, sizeof(de)) != sizeof(de))
+      return -1;
+  } else {
+    int current_off = start_off;
+    int written = 0;
+    while(written < len){
+      struct dirent ent;
+      ent.inum = 0xFFFF;
+      memset(ent.name, 0, DIRSIZ);
+      int chunk = len - written;
+      if(chunk > DIRSIZ) chunk = DIRSIZ;
+      memmove(ent.name, name + written, chunk);
+      if(writei(dp, 0, (uint64)&ent, current_off, sizeof(de)) != sizeof(de))
+        return -1;
+      current_off += sizeof(de);
+      written += chunk;
+    }
+    struct dirent ent;
+    ent.inum = inum;
+    ent.name[0] = 0;
+    memset(ent.name+1, 0, DIRSIZ-1);
+    if(writei(dp, 0, (uint64)&ent, current_off, sizeof(de)) != sizeof(de))
+      return -1;
+  }
 
   return 0;
 }
@@ -848,7 +931,7 @@ namex(char *path, int nameiparent, char *name, struct inode *base)
 struct inode*
 namei(char *path)
 {
-  char name[DIRSIZ];
+  char name[MAXNAMELEN];
   return namex(path, 0, name, 0);
 }
 

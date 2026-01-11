@@ -123,7 +123,7 @@ sys_fstat(void)
 uint64
 sys_link(void)
 {
-  char name[DIRSIZ], new[MAXPATH], old[MAXPATH];
+  char name[MAXNAMELEN], new[MAXPATH], old[MAXPATH];
   struct inode *dp, *ip;
 
   if(argstr(0, old, MAXPATH) < 0 || argstr(1, new, MAXPATH) < 0)
@@ -190,7 +190,7 @@ sys_unlink(void)
 {
   struct inode *ip, *dp;
   struct dirent de;
-  char name[DIRSIZ], path[MAXPATH];
+  char name[MAXNAMELEN], path[MAXPATH];
   uint off;
 
   if(argstr(0, path, MAXPATH) < 0)
@@ -219,9 +219,32 @@ sys_unlink(void)
     goto bad;
   }
 
+  // Check if it's a long name before overwriting
+  if(readi(dp, 0, (uint64)&de, off, sizeof(de)) != sizeof(de))
+    panic("unlink: readi");
+  int is_long = (de.name[0] == 0);
+
   memset(&de, 0, sizeof(de));
   if(writei(dp, 0, (uint64)&de, off, sizeof(de)) != sizeof(de))
     panic("unlink: writei");
+  
+  if(is_long) {
+    uint curr = off;
+    while(curr >= sizeof(de)) {
+      curr -= sizeof(de);
+      struct dirent tmp;
+      if(readi(dp, 0, (uint64)&tmp, curr, sizeof(de)) != sizeof(de))
+        break;
+      if(tmp.inum == 0xFFFF) {
+        memset(&tmp, 0, sizeof(tmp));
+        if(writei(dp, 0, (uint64)&tmp, curr, sizeof(de)) != sizeof(de))
+          panic("unlink: writei backward");
+      } else {
+        break;
+      }
+    }
+  }
+
   if(ip->type == T_DIR){
     dp->nlink--;
     iupdate(dp);
@@ -246,7 +269,7 @@ static struct inode*
 create(char *path, short type, short major, short minor)
 {
   struct inode *ip, *dp;
-  char name[DIRSIZ];
+  char name[MAXNAMELEN];
 
   if((dp = nameiparent(path, name)) == 0)
     return 0;
@@ -323,7 +346,7 @@ sys_open(void)
       return -1;
     }
   } else {
-    char name[DIRSIZ];
+    char name[MAXNAMELEN];
     struct inode *dp = nameiparent(path, name);
     if(dp == 0){
       end_op();
