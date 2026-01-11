@@ -244,6 +244,7 @@ mappages(pagetable_t pagetable, uint64 va, uint64 size, uint64 pa, int perm)
   return 0;
 }
 
+#ifdef LAB_KTHREAD
 // Create PTEs for a virtual address starting at va that refer to
 // a physical address starting at pa.
 // va and size MUST be 2MB-aligned.
@@ -277,6 +278,7 @@ mappages_huge(pagetable_t pagetable, uint64 va, uint64 pa, int perm)
   }
   return 0;
 }
+#endif
 
 // create an empty user page table.
 // returns 0 if out of memory.
